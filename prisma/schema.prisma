@@ -1,0 +1,234 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── User ─────────────────────────────────────────────────────────────────
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  firstName    String?  @map("first_name")
+  lastName     String?  @map("last_name")
+  avatar       String?  // file path
+  role         Role     @default(USER)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  refreshTokens  RefreshToken[]
+  ownedBoards    Board[]
+  activities     ActivityLog[]
+  cardAssignees  CardAssignee[]
+  boardMembers   BoardMember[]
+  notifications  Notification[]
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  userId    String   @map("user_id")
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  revoked   Boolean  @default(false)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+// ─── Board ────────────────────────────────────────────────────────────────
+model Board {
+  id          String   @id @default(uuid())
+  title       String
+  description String?
+  color       String?  @default("#0079BF")
+  isArchived  Boolean  @default(false) @map("is_archived")
+  ownerId     String   @map("owner_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  owner         User          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  lists         List[]
+  activities    ActivityLog[]
+  members       BoardMember[]
+
+  @@index([ownerId])
+  @@map("boards")
+}
+
+// ─── Board Member (invite system) ─────────────────────────────────────────
+model BoardMember {
+  id        String           @id @default(uuid())
+  boardId   String           @map("board_id")
+  userId    String           @map("user_id")
+  role      BoardMemberRole  @default(MEMBER)
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  board Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([boardId, userId])
+  @@index([boardId])
+  @@index([userId])
+  @@map("board_members")
+}
+
+// ─── List ─────────────────────────────────────────────────────────────────
+model List {
+  id         String   @id @default(uuid())
+  title      String
+  position   Float
+  isArchived Boolean  @default(false) @map("is_archived")
+  boardId    String   @map("board_id")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  board      Board         @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  cards      Card[]
+  activities ActivityLog[]
+
+  @@index([boardId])
+  @@map("lists")
+}
+
+// ─── Card ─────────────────────────────────────────────────────────────────
+model Card {
+  id          String    @id @default(uuid())
+  title       String
+  description String?
+  position    Float
+  dueDate     DateTime? @map("due_date")
+  coverImage  String?   @map("cover_image") // uploaded file path
+  isArchived  Boolean   @default(false) @map("is_archived")
+  listId      String    @map("list_id")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  list        List           @relation(fields: [listId], references: [id], onDelete: Cascade)
+  assignees   CardAssignee[]
+  activities  ActivityLog[]
+  attachments Attachment[]
+
+  @@index([listId])
+  @@map("cards")
+}
+
+model CardAssignee {
+  cardId    String   @map("card_id")
+  userId    String   @map("user_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  card Card @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([cardId, userId])
+  @@map("card_assignees")
+}
+
+// ─── Attachment (file uploads on cards) ───────────────────────────────────
+model Attachment {
+  id           String   @id @default(uuid())
+  filename     String
+  originalName String   @map("original_name")
+  mimeType     String   @map("mime_type")
+  size         Int
+  url          String
+  cardId       String   @map("card_id")
+  uploadedById String   @map("uploaded_by_id")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  card Card @relation(fields: [cardId], references: [id], onDelete: Cascade)
+
+  @@index([cardId])
+  @@map("attachments")
+}
+
+// ─── Notification ──────────────────────────────────────────────────────────
+model Notification {
+  id        String           @id @default(uuid())
+  type      NotificationType
+  title     String
+  body      String
+  isRead    Boolean          @default(false) @map("is_read")
+  userId    String           @map("user_id")
+  meta      Json?
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+  @@map("notifications")
+}
+
+// ─── Activity Log ──────────────────────────────────────────────────────────
+model ActivityLog {
+  id         String         @id @default(uuid())
+  action     ActivityAction
+  entityType EntityType     @map("entity_type")
+  entityId   String         @map("entity_id")
+  meta       Json?
+  userId     String         @map("user_id")
+  boardId    String?        @map("board_id")
+  listId     String?        @map("list_id")
+  cardId     String?        @map("card_id")
+  createdAt  DateTime       @default(now()) @map("created_at")
+
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  board Board? @relation(fields: [boardId], references: [id], onDelete: SetNull)
+  list  List?  @relation(fields: [listId], references: [id], onDelete: SetNull)
+  card  Card?  @relation(fields: [cardId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([boardId])
+  @@index([cardId])
+  @@map("activity_logs")
+}
+
+// ─── Enums ────────────────────────────────────────────────────────────────
+enum Role {
+  USER
+  ADMIN
+}
+
+enum BoardMemberRole {
+  OWNER
+  ADMIN
+  MEMBER
+  VIEWER
+}
+
+enum ActivityAction {
+  CREATED
+  UPDATED
+  DELETED
+  MOVED
+  ARCHIVED
+  UNARCHIVED
+  ASSIGNED
+  UNASSIGNED
+  INVITED
+  REMOVED
+  UPLOADED
+}
+
+enum EntityType {
+  BOARD
+  LIST
+  CARD
+}
+
+enum NotificationType {
+  BOARD_INVITE
+  CARD_ASSIGNED
+  CARD_DUE_SOON
+  CARD_COMMENT
+  MEMBER_JOINED
+  BOARD_UPDATED
+}
